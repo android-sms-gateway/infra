@@ -1,0 +1,211 @@
+# Unit tests for the server rule groups in prometheus/rules/server.yml.
+#
+# Run from the repo root:
+#   promtool test rules prometheus/tests/server.rules.test.yml
+#
+# Covers the five rules tightened by the false-positive triage fix:
+#   HighHTTPLatencyWarning / HighHTTPLatencyCritical   (thresholds 2s / 5s)
+#   IncreasedHTTPRequestVolumeWarning / ...Critical    (ratio plus 0.5 rps floor)
+#   HighSSEErrorRateCritical                           (clamp_min denominator)
+#
+# Series shapes mirror the real scrape: job="backend" for the HTTP metrics.
+rule_files:
+  - ../rules/server.yml
+
+evaluation_interval: 1m
+
+tests:
+  # --- HighHTTPLatencyWarning / HighHTTPLatencyCritical -------------------
+  # p99 is built from two cumulative buckets: a finite bucket carrying ~91%
+  # of the observations and a +Inf overflow. With le="X":100 and +Inf:110 per
+  # rate unit, histogram_quantile(0.99) falls past the finite bucket and
+  # returns its upper bound, so the bucket boundary le=X sets p99=X exactly.
+
+  # 1. Negative: p99 = 1s. Below both thresholds (warning 2s, critical 5s),
+  #    so neither alert fires, even at 11m (> the critical 10m `for`).
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="1"}'
+        values: '0+100x20'
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="+Inf"}'
+        values: '0+110x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HighHTTPLatencyWarning
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HighHTTPLatencyCritical
+        exp_alerts: []
+
+  # 2. Warning-only: p99 = 3s. Above the 2s warning threshold but below the
+  #    5s critical threshold, so only the warning fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="3"}'
+        values: '0+100x20'
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="+Inf"}'
+        values: '0+110x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HighHTTPLatencyWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: http
+            exp_annotations:
+              summary: "High HTTP latency p99 (Warning)"
+              description: "p99 HTTP latency is 3s over the last 5 minutes (threshold: 2s)"
+              runbook: "Check the HTTP dashboard and backend logs for slow requests"
+              dashboard: "http://grafana/d/http-metrics"
+      - eval_time: 11m
+        alertname: HighHTTPLatencyCritical
+        exp_alerts: []
+
+  # 3. Positive: p99 = 6s sustained 11m. Above both thresholds; the critical
+  #    alert's `for: 10m` is satisfied at 11m.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="6"}'
+        values: '0+100x20'
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="+Inf"}'
+        values: '0+110x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HighHTTPLatencyWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: http
+            exp_annotations:
+              summary: "High HTTP latency p99 (Warning)"
+              description: "p99 HTTP latency is 6s over the last 5 minutes (threshold: 2s)"
+              runbook: "Check the HTTP dashboard and backend logs for slow requests"
+              dashboard: "http://grafana/d/http-metrics"
+      - eval_time: 11m
+        alertname: HighHTTPLatencyCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: http
+            exp_annotations:
+              summary: "High HTTP latency p99 (Critical)"
+              description: "p99 HTTP latency is 6s over the last 5 minutes (threshold: 5s)"
+              runbook: "Check the HTTP dashboard and backend logs for slow requests"
+              dashboard: "http://grafana/d/http-metrics"
+
+  # --- IncreasedHTTPRequestVolumeWarning / ...Critical --------------------
+  # Counter has two plateaus: a low rate for 20 minutes, then a high rate.
+  # At eval 30m the current window [25m,30m] is fully high while the offset
+  # window [15m,20m] is fully low, so both rates are exact.
+
+  # 4. Negative (warning floor): 0.01 -> 0.05 rps. The 2x comparison holds
+  #    (0.05 > 0.02) but the 0.5 rps absolute floor blocks it; the 5x
+  #    comparison is false. Neither alert fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="backend"}'
+        values: '0+0.6x20 12+3x20'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeWarning
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeCritical
+        exp_alerts: []
+
+  # 5. Negative (critical floor): 0.01 -> 0.1 rps. The 5x comparison holds
+  #    (0.1 > 0.05) but the 0.5 rps floor blocks it. Neither alert fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="backend"}'
+        values: '0+0.6x20 12+6x20'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeWarning
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeCritical
+        exp_alerts: []
+
+  # 6. Positive: low 1 rps -> high 6 rps. Both the ratio (6x > 5x and 6x > 2x)
+  #    and the 0.5 rps floor hold, with `for: 5m` satisfied at eval 30m.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="backend"}'
+        values: '0+60x20 1200+360x20'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: http
+              job: backend
+            exp_annotations:
+              summary: "Increased HTTP request volume (Warning)"
+              description: "HTTP request rate is 6 rps, more than 2x the rate 10 minutes ago and above 0.5 rps"
+              runbook: "Check the HTTP dashboard for request volume and investigate traffic spikes"
+              dashboard: "http://grafana/d/http-metrics"
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: http
+              job: backend
+            exp_annotations:
+              summary: "Increased HTTP request volume (Critical)"
+              description: "HTTP request rate is 6 rps, more than 5x the rate 10 minutes ago and above 0.5 rps"
+              runbook: "Check the HTTP dashboard for request volume and investigate traffic spikes"
+              dashboard: "http://grafana/d/http-metrics"
+
+  # --- HighSSEErrorRateCritical -------------------------------------------
+  # events_sent is present but flat, so sum(rate(...)) = 0. Without the guard
+  # the ratio would be +Inf (and alert); clamp_min(0, 0.1) keeps it finite.
+
+  # 7. Negative: errors steady 0.0005/s over a zero denominator. The clamped
+  #    ratio is 0.0005 / 0.1 = 0.005 < 0.01, so the alert must NOT fire. The
+  #    promql_expr_test proves the denominator is clamped to exactly 0.1 and
+  #    the ratio is finite (< 1), not +Inf.
+  - interval: 1m
+    input_series:
+      - series: 'sms_sse_connection_errors_total'
+        values: '0+0.03x40'
+      - series: 'sms_sse_events_sent_total'
+        values: '0x40'
+    promql_expr_test:
+      - expr: clamp_min(sum(rate(sms_sse_events_sent_total[5m])), 0.1)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.1
+      - expr: (sum(rate(sms_sse_connection_errors_total[5m])) / clamp_min(sum(rate(sms_sse_events_sent_total[5m])), 0.1)) < bool 1
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighSSEErrorRateCritical
+        exp_alerts: []
+
+  # 8. Positive: errors steady 0.002/s over a zero denominator. The clamped
+  #    ratio is 0.002 / 0.1 = 0.02 > 0.01, so the alert fires after 5m.
+  - interval: 1m
+    input_series:
+      - series: 'sms_sse_connection_errors_total'
+        values: '0+0.12x40'
+      - series: 'sms_sse_events_sent_total'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighSSEErrorRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: sse
+            exp_annotations:
+              summary: "High SSE error rate (Critical)"
+              description: "SSE error ratio is 2% over the last 5 minutes (threshold: 1%)"
+              runbook: "Check SSE connections and event delivery; review sse module logs"
+              dashboard: "http://grafana/d/sse-metrics"
