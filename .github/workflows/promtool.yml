@@ -32,4 +32,4 @@ jobs:
         run: |
           docker run --rm --entrypoint promtool \
             -v "$GITHUB_WORKSPACE:/w" -w /w \
-            prom/prometheus:v3 test rules prometheus/tests/alert.rules.test.yml
+            prom/prometheus:v3 test rules prometheus/tests/*.test.yml
