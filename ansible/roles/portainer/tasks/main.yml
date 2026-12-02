@@ -121,7 +121,7 @@
       - service
       - inspect
       - --format
-      - "{% raw %}{{.UpdateStatus.State}}:{{.ServiceStatus.RunningTasks}}/{{.ServiceStatus.DesiredTasks}}{% endraw %}"
+      - "{% raw %}{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}:{{.ServiceStatus.RunningTasks}}/{{.ServiceStatus.DesiredTasks}}{% endraw %}"
       - "{{ portainer_stack_name }}_portainer"
   register: portainer_service_state
   until: >-
@@ -142,7 +142,7 @@
       - service
       - inspect
       - --format
-      - "{% raw %}{{.UpdateStatus.State}}:{{.ServiceStatus.RunningTasks}}/{{.ServiceStatus.DesiredTasks}}{% endraw %}"
+      - "{% raw %}{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}:{{.ServiceStatus.RunningTasks}}/{{.ServiceStatus.DesiredTasks}}{% endraw %}"
       - "{{ portainer_stack_name }}_agent"
   register: portainer_agent_state
   until: >-
