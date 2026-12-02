@@ -119,13 +119,37 @@
     argv:
       - docker
       - service
-      - ls
-      - --filter
-      - "name={{ portainer_stack_name }}_portainer"
+      - inspect
       - --format
-      - "{% raw %}{{.Replicas}}{% endraw %}"
-  register: portainer_service_replicas
-  until: portainer_service_replicas.stdout | trim == "1/1"
+      - "{% raw %}{{.UpdateStatus.State}}:{{.ServiceStatus.RunningTasks}}/{{.ServiceStatus.DesiredTasks}}{% endraw %}"
+      - "{{ portainer_stack_name }}_portainer"
+  register: portainer_service_state
+  until: >-
+    (portainer_service_state.stdout | trim | length > 0)
+    and ((portainer_service_state.stdout.split(':')[0] | trim) in ['', 'completed'])
+    and ((portainer_service_state.stdout.split('/')[0].split(':')[-1] | trim)
+         == (portainer_service_state.stdout.split('/')[-1] | trim))
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Wait for the Portainer agent service to converge
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - inspect
+      - --format
+      - "{% raw %}{{.UpdateStatus.State}}:{{.ServiceStatus.RunningTasks}}/{{.ServiceStatus.DesiredTasks}}{% endraw %}"
+      - "{{ portainer_stack_name }}_agent"
+  register: portainer_agent_state
+  until: >-
+    (portainer_agent_state.stdout | trim | length > 0)
+    and ((portainer_agent_state.stdout.split(':')[0] | trim) in ['', 'completed'])
+    and ((portainer_agent_state.stdout.split('/')[0].split(':')[-1] | trim)
+         == (portainer_agent_state.stdout.split('/')[-1] | trim))
   retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
   delay: 5
   changed_when: false
