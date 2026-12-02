@@ -31,7 +31,7 @@
     that:
       - >-
         (swarm_info.ControlAvailable | default(false) | bool
-         and (swarm_info.RemoteManagers | default([]) | length) == 0)
+         and (swarm_info.Managers | default(1) | int) == 1)
         or (swarm_expected_cluster_id | default('') | length > 0
             and swarm_info.Cluster.ID | default('') == swarm_expected_cluster_id)
     fail_msg: >-
