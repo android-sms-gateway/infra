@@ -67,8 +67,9 @@ services:
         reservations:
           memory: 32M
         limits:
-          # 7d working-set peak was censored at the old 64M cap (memcg OOM loop);
-          # 128M = 2x cap / 100% headroom over observed peak. Reservation unchanged.
+          # 7d working-set peak was censored at the old 64M cap (memcg OOM loop),
+          # so the true peak is unknown; 128M is a bounded 2x increase, not measured
+          # headroom. Re-check the working set after deploy. Reservation unchanged.
           memory: 128M
       restart_policy:
         condition: any
