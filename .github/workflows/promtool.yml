@@ -18,15 +18,17 @@ jobs:
   promtool:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Check alert rules
         run: |
+          shopt -s nullglob
+          rule_files=(prometheus/alert.rules.yml prometheus/rules/*.yml)
           docker run --rm --entrypoint promtool \
             -v "$GITHUB_WORKSPACE:/w" -w /w \
-            prom/prometheus:v3 check rules prometheus/alert.rules.yml prometheus/rules/*.yml
+            prom/prometheus:v3 check rules "${rule_files[@]}"
 
       - name: Test alert rules
         run: |
