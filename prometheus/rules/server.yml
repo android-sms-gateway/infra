@@ -336,7 +336,7 @@ groups:
   - name: server:sse:alerts
     rules:
       - alert: HighSSEErrorRateWarning
-        expr: sum(rate(sms_sse_connection_errors_total[5m])) / (sum(rate(sms_sse_events_sent_total[5m])) OR vector(0)) > 0.005
+        expr: sum(rate(sms_sse_connection_errors_total[5m])) / clamp_min(sum(rate(sms_sse_events_sent_total[5m])), 0.1) > 0.005
         for: 5m
         labels:
           severity: warning

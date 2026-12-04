@@ -61,6 +61,46 @@ tests:
         alertname: HighHTTPLatencyCritical
         exp_alerts: []
 
+  # 2a. Boundary: p99 = 2s exactly at the strict warning threshold. The `>`
+  #     comparison must not fire, and the critical threshold is not reached.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="2"}'
+        values: '0+100x20'
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="+Inf"}'
+        values: '0+110x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HighHTTPLatencyWarning
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HighHTTPLatencyCritical
+        exp_alerts: []
+
+  # 2b. Boundary: p99 = 5s exactly at the strict critical threshold. The
+  #     warning fires, but the strict `>` keeps the critical from firing.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="5"}'
+        values: '0+100x20'
+      - series: 'http_request_duration_seconds_bucket{job="backend", le="+Inf"}'
+        values: '0+110x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HighHTTPLatencyWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: http
+            exp_annotations:
+              summary: "High HTTP latency p99 (Warning)"
+              description: "p99 HTTP latency is 5s over the last 5 minutes (threshold: 2s)"
+              runbook: "Check the HTTP dashboard and backend logs for slow requests"
+              dashboard: "http://grafana/d/http-metrics"
+      - eval_time: 11m
+        alertname: HighHTTPLatencyCritical
+        exp_alerts: []
+
   # 3. Positive: p99 = 6s sustained 11m. Above both thresholds; the critical
   #    alert's `for: 10m` is satisfied at 11m.
   - interval: 1m
@@ -81,6 +121,9 @@ tests:
               description: "p99 HTTP latency is 6s over the last 5 minutes (threshold: 2s)"
               runbook: "Check the HTTP dashboard and backend logs for slow requests"
               dashboard: "http://grafana/d/http-metrics"
+      - eval_time: 10m
+        alertname: HighHTTPLatencyCritical
+        exp_alerts: []
       - eval_time: 11m
         alertname: HighHTTPLatencyCritical
         exp_alerts:
@@ -159,6 +202,21 @@ tests:
               runbook: "Check the HTTP dashboard for request volume and investigate traffic spikes"
               dashboard: "http://grafana/d/http-metrics"
 
+  # 6a. Boundary: 0.05 -> 0.5 rps. Both ratio comparisons hold (10x > 5x and
+  #     10x > 2x), but the 0.5 rps floor is met exactly; strict `>` at the
+  #     floor must block both alerts.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="backend"}'
+        values: '0+3x20 60+30x20'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeWarning
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: IncreasedHTTPRequestVolumeCritical
+        exp_alerts: []
+
   # --- HighSSEErrorRateCritical -------------------------------------------
   # events_sent is present but flat, so sum(rate(...)) = 0. Without the guard
   # the ratio would be +Inf (and alert); clamp_min(0, 0.1) keeps it finite.
@@ -209,3 +267,16 @@ tests:
               description: "SSE error ratio is 2% over the last 5 minutes (threshold: 1%)"
               runbook: "Check SSE connections and event delivery; review sse module logs"
               dashboard: "http://grafana/d/sse-metrics"
+
+  # 8a. Boundary: errors 0.01/s over events_sent 1/s = exactly 1%. The strict
+  #     `>` comparison must not fire at the threshold itself.
+  - interval: 1m
+    input_series:
+      - series: 'sms_sse_connection_errors_total'
+        values: '0+0.6x40'
+      - series: 'sms_sse_events_sent_total'
+        values: '0+60x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighSSEErrorRateCritical
+        exp_alerts: []
