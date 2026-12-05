@@ -4,8 +4,18 @@
     for f in "{{ ssh_hardening_config_path }}" "{{ ssh_hardening_config_path | dirname }}"/sshd_config.d/*; do
       [ -f "$f" ] || continue
       awk '{ low = tolower($0) }
-        low ~ /^[[:space:]]*match([[:space:]]|$)/ { inmatch = 1; next }
-        inmatch && low ~ /^[[:space:]]*(passwordauthentication|pubkeyauthentication|permitrootlogin|maxauthtries|x11forwarding|clientaliveinterval|clientalivecountmax|kbdinteractiveauthentication|challengeresponseauthentication)[[:space:]]/ { print FILENAME ":" FNR ": " $0 }' "$f"
+        low ~ /^[[:space:]]*match[[:space:]]/ || low ~ /^[[:space:]]*match$/ { inmatch = 1; next }
+        inmatch && (low ~ /^[[:space:]]*passwordauthentication[[:space:]]/ ||
+                    low ~ /^[[:space:]]*pubkeyauthentication[[:space:]]/ ||
+                    low ~ /^[[:space:]]*permitrootlogin[[:space:]]/ ||
+                    low ~ /^[[:space:]]*maxauthtries[[:space:]]/ ||
+                    low ~ /^[[:space:]]*x11forwarding[[:space:]]/ ||
+                    low ~ /^[[:space:]]*clientaliveinterval[[:space:]]/ ||
+                    low ~ /^[[:space:]]*clientalivecountmax[[:space:]]/ ||
+                    low ~ /^[[:space:]]*kbdinteractiveauthentication[[:space:]]/ ||
+                    low ~ /^[[:space:]]*challengeresponseauthentication[[:space:]]/) {
+          print FILENAME ":" FNR ": " $0
+        }' "$f"
     done
   register: ssh_hardening_match_overrides
   changed_when: false
