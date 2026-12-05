@@ -385,7 +385,7 @@ sudo ls /var/log/journal
 sudo journalctl --disk-usage
 
 # A fresh entry must be written to the persistent journal.
-sudo journalctl --no-pager -n 1
+sudo logger -t ansible-journald-check "persistent journald verification $(date -Is)" && sudo journalctl --directory=/var/log/journal --no-pager -t ansible-journald-check -n 1
 ```
 
 After a reboot, confirm the journal from before the reboot is still readable:
