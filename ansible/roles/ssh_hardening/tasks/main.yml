@@ -4,16 +4,16 @@
     for f in "{{ ssh_hardening_config_path }}" "{{ ssh_hardening_config_path | dirname }}"/sshd_config.d/*; do
       [ -f "$f" ] || continue
       awk '{ low = tolower($0) }
-        low ~ /^[[:space:]]*match[[:space:]]/ || low ~ /^[[:space:]]*match$/ { inmatch = 1; next }
-        inmatch && (low ~ /^[[:space:]]*passwordauthentication[[:space:]]/ ||
-                    low ~ /^[[:space:]]*pubkeyauthentication[[:space:]]/ ||
-                    low ~ /^[[:space:]]*permitrootlogin[[:space:]]/ ||
-                    low ~ /^[[:space:]]*maxauthtries[[:space:]]/ ||
-                    low ~ /^[[:space:]]*x11forwarding[[:space:]]/ ||
-                    low ~ /^[[:space:]]*clientaliveinterval[[:space:]]/ ||
-                    low ~ /^[[:space:]]*clientalivecountmax[[:space:]]/ ||
-                    low ~ /^[[:space:]]*kbdinteractiveauthentication[[:space:]]/ ||
-                    low ~ /^[[:space:]]*challengeresponseauthentication[[:space:]]/) {
+        low ~ /^[[:space:]]*match[[:space:]=]/ || low ~ /^[[:space:]]*match$/ { inmatch = 1; next }
+        inmatch && (low ~ /^[[:space:]]*passwordauthentication[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*pubkeyauthentication[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*permitrootlogin[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*maxauthtries[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*x11forwarding[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*clientaliveinterval[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*clientalivecountmax[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*kbdinteractiveauthentication[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*challengeresponseauthentication[[:space:]=]/) {
           print FILENAME ":" FNR ": " $0
         }' "$f"
     done
@@ -37,6 +37,7 @@
     - name: Check the sshd configuration before changes
       ansible.builtin.stat:
         path: "{{ ssh_hardening_config_path }}"
+        follow: true
       register: ssh_hardening_config_stat
 
     - name: Read the sshd configuration before changes
@@ -188,6 +189,7 @@
       ansible.builtin.copy:
         content: "{{ ssh_hardening_config_before.content | b64decode }}"
         dest: "{{ ssh_hardening_config_path }}"
+        follow: true
         mode: "{{ ssh_hardening_config_stat.stat.mode }}"
       when:
         - ssh_hardening_config_before is defined
