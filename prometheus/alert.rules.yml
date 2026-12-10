@@ -41,6 +41,36 @@ groups:
           summary: "Alertmanager instance is down"
           description: "Instance {{ $labels.instance }} (job alertmanager) has been unreachable for more than 1 minute."
 
+      - alert: TraefikTargetMissing
+        expr: absent(up{job="traefik"})
+        for: 5m
+        labels:
+          severity: critical
+          service: traefik
+        annotations:
+          summary: "Traefik scrape targets missing"
+          description: "No scrape targets found for job traefik for more than 5 minutes. The service may have been removed, scaled down, or its scrape configuration dropped."
+
+      - alert: CadvisorTargetMissing
+        expr: absent(up{job="cadvisor"})
+        for: 5m
+        labels:
+          severity: critical
+          service: cadvisor
+        annotations:
+          summary: "cAdvisor scrape targets missing"
+          description: "No scrape targets found for job cadvisor for more than 5 minutes. The service may have been removed, scaled down, or its scrape configuration dropped."
+
+      - alert: AlertmanagerTargetMissing
+        expr: absent(up{job="alertmanager"})
+        for: 5m
+        labels:
+          severity: critical
+          service: alertmanager
+        annotations:
+          summary: "Alertmanager scrape targets missing"
+          description: "No scrape targets found for job alertmanager for more than 5 minutes. The service may have been removed, scaled down, or its scrape configuration dropped."
+
   - name: node:alerts
     rules:
       - alert: HostLowAvailableMemory
