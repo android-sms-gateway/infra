@@ -23,13 +23,16 @@
     for f in "{{ ssh_hardening_config_path | dirname }}"/sshd_config.d/*.conf; do
       scan_file "$f"
     done
-    (grep -iE '^[[:space:]]*Include[[:space:]]+' "$main" 2>/dev/null || true) | while read -r keyword patterns; do
-      for pattern in $patterns; do
+    (grep -iE '^[[:space:]]*Include[[:space:]]+' "$main" 2>/dev/null || true) |
+      sed 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]]*//' |
+      sed 's/[[:space:]]*#.*$//' |
+      (xargs -n1 || true) |
+      while IFS= read -r pattern; do
+        IFS=
         for f in $pattern; do
           scan_file "$f"
         done
       done
-    done
   register: ssh_hardening_match_overrides
   changed_when: false
   check_mode: false
