@@ -263,7 +263,7 @@ services:
       - SMTP__PORT=587
       - SMTP__DOMAIN=smtp.${ROOT_DOMAIN}
       - SMSGATE__URL=${EMAIL_TO_SMS__GATEWAY__API_BASE_URL:-http://backend:3000/api/3rdparty/v1}
-      - SMSGATE__SKIP_PHONE_VALIDATION=false
+      - SMSGATE__SKIP_PHONE_VALIDATION=true
     networks:
       - internal
       - public
