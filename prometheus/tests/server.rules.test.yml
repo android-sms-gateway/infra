@@ -280,3 +280,217 @@ tests:
       - eval_time: 10m
         alertname: HighSSEErrorRateCritical
         exp_alerts: []
+
+  # --- HighJWTValidationErrorRateWarning / ...Critical --------------------
+  # Ratio (>50% warning, >60% critical) gated on total volume > 1/s.
+  # Production baseline: one broken client holds ~35% at ~2.3/s indefinitely
+  # (firing since 2026-12-22); the volume gate alone does not fix that, the
+  # raised ratio does. Tests pin both sides of the gate.
+
+  # 9. Negative: 35% errors at 2.3/s total (production baseline clone).
+  #    Ratio below 50%, so neither alert fires despite the volume gate passing.
+  - interval: 1m
+    input_series:
+      - series: 'sms_auth_jwt_tokens_validated_total{status="error"}'
+        values: '0+48x20'
+      - series: 'sms_auth_jwt_tokens_validated_total{status="success"}'
+        values: '0+90x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighJWTValidationErrorRateWarning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: HighJWTValidationErrorRateCritical
+        exp_alerts: []
+
+  # 10. Negative (volume gate): 80% errors but only 0.2/s total. Ratio would
+  #     fire without the gate; the > 1/s gate must block it.
+  - interval: 1m
+    input_series:
+      - series: 'sms_auth_jwt_tokens_validated_total{status="error"}'
+        values: '0+9.6x20'
+      - series: 'sms_auth_jwt_tokens_validated_total{status="success"}'
+        values: '0+2.4x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighJWTValidationErrorRateWarning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: HighJWTValidationErrorRateCritical
+        exp_alerts: []
+
+  # 11. Positive: 70% errors at 2/s total. Both alerts fire (critical > 60%).
+  - interval: 1m
+    input_series:
+      - series: 'sms_auth_jwt_tokens_validated_total{status="error"}'
+        values: '0+84x20'
+      - series: 'sms_auth_jwt_tokens_validated_total{status="success"}'
+        values: '0+36x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighJWTValidationErrorRateWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: jwt
+            exp_annotations:
+              summary: "High JWT validation error rate (Warning)"
+              description: "JWT validation error ratio is 70% over the last 5 minutes (threshold: 50% with total volume > 1/s)"
+              runbook: "Check the JWT dashboard and auth module logs for validation errors. A single broken client looping on token refresh can hold this ratio near 35% at ~2/s indefinitely; confirm volume before treating it as an auth outage"
+              dashboard: "http://grafana/d/jwt-metrics"
+      - eval_time: 10m
+        alertname: HighJWTValidationErrorRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: jwt
+            exp_annotations:
+              summary: "High JWT validation error rate (Critical)"
+              description: "JWT validation error ratio is 70% over the last 5 minutes (threshold: 60% with total volume > 1/s)"
+              runbook: "Check the JWT dashboard and auth module logs for validation errors"
+              dashboard: "http://grafana/d/jwt-metrics"
+
+  # --- HighPersistenceLatencyWarning / ...Critical ------------------------
+  # Reachable volume floor > 0.005/s (~2 obs per 5m): persistence is observed
+  # once per minute per instance (~0.017/s), so the earlier >0.1/s floor was
+  # unreachable and disabled both alerts. The low-volume p99 interpolation
+  # artifact (0.1s-0.25s buckets) is documented in the warning runbook.
+
+  # 12. Positive at production volume: same bucket shape at 0.017/s. Warning
+  #     fires (floor is reachable); critical (0.5s) does not.
+  - interval: 1m
+    input_series:
+      - series: 'sms_online_persistence_latency_seconds_bucket{le="0.1"}'
+        values: '0+0.4x20'
+      - series: 'sms_online_persistence_latency_seconds_bucket{le="0.25"}'
+        values: '0+1x20'
+      - series: 'sms_online_persistence_latency_seconds_bucket{le="+Inf"}'
+        values: '0+1x20'
+      - series: 'sms_online_persistence_latency_seconds_count'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighPersistenceLatencyWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: online
+            exp_annotations:
+              summary: "High persistence latency p99 (Warning)"
+              description: "p99 persistence latency is 0.2475s over the last 5 minutes (threshold: 0.2s, requires > 0.005 observations/s)"
+              runbook: "Check the Online dashboard and database latency. The 0.005/s floor needs ~2 observations per 5m (one persist per minute per instance runs at ~0.017/s, so the floor is reachable; the earlier 0.1/s floor was not). At idle volume the p99 still interpolates between the 0.1s and 0.25s buckets and can sit just above 0.2s without real DB slowness; confirm persistence errors are 0 and batch size is non-zero before treating it as slowness."
+              dashboard: "http://grafana/d/online-metrics"
+      - eval_time: 10m
+        alertname: HighPersistenceLatencyCritical
+        exp_alerts: []
+
+  # 13. Positive at high volume: same bucket shape at 1/s. Warning fires;
+  #     critical (0.5s) does not.
+  - interval: 1m
+    input_series:
+      - series: 'sms_online_persistence_latency_seconds_bucket{le="0.1"}'
+        values: '0+24x20'
+      - series: 'sms_online_persistence_latency_seconds_bucket{le="0.25"}'
+        values: '0+60x20'
+      - series: 'sms_online_persistence_latency_seconds_bucket{le="+Inf"}'
+        values: '0+60x20'
+      - series: 'sms_online_persistence_latency_seconds_count'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighPersistenceLatencyWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: online
+            exp_annotations:
+              summary: "High persistence latency p99 (Warning)"
+              description: "p99 persistence latency is 0.2475s over the last 5 minutes (threshold: 0.2s, requires > 0.005 observations/s)"
+              runbook: "Check the Online dashboard and database latency. The 0.005/s floor needs ~2 observations per 5m (one persist per minute per instance runs at ~0.017/s, so the floor is reachable; the earlier 0.1/s floor was not). At idle volume the p99 still interpolates between the 0.1s and 0.25s buckets and can sit just above 0.2s without real DB slowness; confirm persistence errors are 0 and batch size is non-zero before treating it as slowness."
+              dashboard: "http://grafana/d/online-metrics"
+      - eval_time: 10m
+        alertname: HighPersistenceLatencyCritical
+        exp_alerts: []
+
+  # --- HighJWTRefreshLatencyWarning / ...Critical -------------------------
+  # Per-series volume floor: rate(count[5m]) > 0.1/s. Baseline ~0.04-0.06/s.
+
+  # 14. Negative: p99 above 0.2s at 0.05/s refresh volume. Floor blocks it.
+  - interval: 1m
+    input_series:
+      - series: 'sms_auth_jwt_refresh_duration_seconds_bucket{job="backend", instance="backend/task-1", le="0.1"}'
+        values: '0+1.2x20'
+      - series: 'sms_auth_jwt_refresh_duration_seconds_bucket{job="backend", instance="backend/task-1", le="0.25"}'
+        values: '0+3x20'
+      - series: 'sms_auth_jwt_refresh_duration_seconds_bucket{job="backend", instance="backend/task-1", le="+Inf"}'
+        values: '0+3x20'
+      - series: 'sms_auth_jwt_refresh_duration_seconds_count{job="backend", instance="backend/task-1"}'
+        values: '0+3x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighJWTRefreshLatencyWarning
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HighJWTRefreshLatencyCritical
+        exp_alerts: []
+
+  # 15. Positive: same shape at 0.5/s. Warning fires after `for: 10m`.
+  - interval: 1m
+    input_series:
+      - series: 'sms_auth_jwt_refresh_duration_seconds_bucket{job="backend", instance="backend/task-1", le="0.1"}'
+        values: '0+12x20'
+      - series: 'sms_auth_jwt_refresh_duration_seconds_bucket{job="backend", instance="backend/task-1", le="0.25"}'
+        values: '0+30x20'
+      - series: 'sms_auth_jwt_refresh_duration_seconds_bucket{job="backend", instance="backend/task-1", le="+Inf"}'
+        values: '0+30x20'
+      - series: 'sms_auth_jwt_refresh_duration_seconds_count{job="backend", instance="backend/task-1"}'
+        values: '0+30x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighJWTRefreshLatencyWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: jwt
+              job: backend
+              instance: backend/task-1
+            exp_annotations:
+              summary: "High JWT refresh latency p99 (Warning)"
+              description: "JWT refresh p99 latency is 0.2475s (threshold: 0.2s, requires > 0.1 refreshes/s)"
+              runbook: "Check the JWT dashboard and auth module logs for slow refreshes. The 0.1/s floor suppresses low-volume quantile noise (~0.04-0.06 refreshes/s baseline)."
+              dashboard: "http://grafana/d/jwt-metrics"
+      - eval_time: 15m
+        alertname: HighJWTRefreshLatencyCritical
+        exp_alerts: []
+
+  # --- HighRateLimitingActivity -------------------------------------------
+  # Threshold raised 100 -> 1000 limited checks/5m. Baseline ~120-260/5m
+  # (stuck Pending on offline devices); only sustained new pressure trips it.
+
+  # 16. Negative: 160 limited/5m (production baseline). Must not fire.
+  - interval: 1m
+    input_series:
+      - series: 'sms_messages_limiter_checks_total{result="limited"}'
+        values: '0+32x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighRateLimitingActivity
+        exp_alerts: []
+
+  # 17. Positive: 1200 limited/5m sustained past `for: 10m`. Fires.
+  - interval: 1m
+    input_series:
+      - series: 'sms_messages_limiter_checks_total{result="limited"}'
+        values: '0+240x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighRateLimitingActivity
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: messages
+            exp_annotations:
+              summary: "High rate limiting activity detected"
+              description: "Devices are being rate-limited at a high rate (1200 limited checks in 5m, threshold: 1000). Review queue capacity configuration or investigate potential abuse."
+              runbook: "Check the Messages dashboard for batch size and query error panels. Review QueueConfig settings (MaxPending, MaxPendingAge, MaxFailed). Baseline is ~120-260 limited checks/5m from stuck Pending messages on offline devices; >1000/5m sustained means new enqueue pressure, not just backlog."
+              dashboard: "http://grafana/d/messages-metrics"
