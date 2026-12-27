@@ -74,13 +74,13 @@ groups:
   - name: node:alerts
     rules:
       - alert: HostLowAvailableMemory
-        expr: node_memory_MemAvailable_bytes < 314572800
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "Low available memory on {{ $labels.instance }}"
-          description: "Available memory on {{ $labels.instance }} has been below 300 MiB for more than 5 minutes."
+          description: "Available memory on {{ $labels.instance }} has been below 10% of total memory for more than 5 minutes."
 
       - alert: HostFilesystemLowAvailable
         expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs"}) < 0.10 and node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs"} > 2147483648
